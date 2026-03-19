@@ -29,7 +29,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: dev
+          ref: ${{ vars.RALPH_TARGET_BRANCH || 'dev' }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -61,7 +61,7 @@ jobs:
           git config user.email "ralph-bot[bot]@users.noreply.github.com"
 
           # Check if worker already committed
-          if ! git diff --quiet HEAD origin/dev 2>/dev/null; then
+          if ! git diff --quiet HEAD origin/${{ vars.RALPH_TARGET_BRANCH || 'dev' }} 2>/dev/null; then
             git push origin "$BRANCH_NAME"
           else
             # Fallback: commit any uncommitted changes
@@ -81,7 +81,7 @@ jobs:
           PR_TITLE="${PR_TITLE:0:256}"
 
           gh pr create \
-            --base dev \
+            --base "${{ vars.RALPH_TARGET_BRANCH || 'dev' }}" \
             --head "$BRANCH_NAME" \
             --title "$PR_TITLE" \
             --body "$PR_DESCRIPTION"

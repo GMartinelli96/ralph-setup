@@ -1,3 +1,7 @@
+<!-- This is the native SandCastle prompt (for `sandcastle run` CLI).
+     The manual mode prompt is at sandcastle/prompt.md.
+     Keep both in sync — they serve different execution modes. -->
+
 # ISSUES
 
 Issues JSON is provided at start of context. Parse it to get open issues with their bodies and comments.

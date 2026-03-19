@@ -1,3 +1,7 @@
+<!-- This is the manual SandCastle prompt (for afk.sh/once.sh scripts).
+     The native mode prompt is at core/.sandcastle/prompt.md.
+     Keep both in sync — they serve different execution modes. -->
+
 # ISSUES
 
 Issues JSON is provided at start of context. Parse it to get open issues with their bodies and comments.

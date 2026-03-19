@@ -2,7 +2,7 @@ When your change touches code that interacts with the database, use this TDD wor
 
 ## Principles
 
-1. **Validate using the interface.** Test the behavior through the same path the real app uses. Call the service method, hit the real (in-memory) database (via PGLite), and assert on the result. Never test internal query structure, intermediate state, or how the service builds its SQL.
+1. **Validate using the interface.** Test the behavior through the same path the real app uses. Call the service method, hit the test database (in-memory or test container), and assert on the result. Never test internal query structure, intermediate state, or how the service builds its SQL.
 
 2. **Don't test what the type system proves.** If TypeScript already guarantees a return shape, required fields, or argument types, don't write a test for it. Focus tests on runtime behavior the compiler can't verify: correct ordering, data relationships after mutation, conflict resolution, edge cases in business logic.
 

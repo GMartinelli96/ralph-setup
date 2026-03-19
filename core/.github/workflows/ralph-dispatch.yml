@@ -25,7 +25,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: dev
+          ref: ${{ vars.RALPH_TARGET_BRANCH || 'dev' }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4

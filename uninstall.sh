@@ -53,8 +53,6 @@ done
 step "Removing Claude config"
 
 CLAUDE_FILES=(
-  ".claude/settings.json"
-  ".claude/settings.local.json"
   ".claude/hooks/block-npx-tsc.sh"
   ".claude/skills/do-work/SKILL.md"
   ".claude/skills/do-work/DB-TDD.md"
@@ -68,6 +66,19 @@ for f in "${CLAUDE_FILES[@]}"; do
     info "Removed: $f"
   fi
 done
+
+# Clean RALPH hooks from settings.json (preserve file and other hooks)
+if [ -f ".claude/settings.json" ]; then
+  cleaned=$(jq '
+    if .hooks.PreToolUse then
+      .hooks.PreToolUse = [.hooks.PreToolUse[] | select(.hooks[0].command | contains("block-npx-tsc") | not)]
+    else . end
+  ' ".claude/settings.json" 2>/dev/null)
+  if [ -n "$cleaned" ]; then
+    echo "$cleaned" | jq '.' > ".claude/settings.json"
+    info "Cleaned RALPH hooks from .claude/settings.json"
+  fi
+fi
 
 # Clean empty directories
 find .claude -type d -empty -delete 2>/dev/null || true
@@ -84,15 +95,45 @@ if [ -d "sandcastle" ]; then
   info "Removed: sandcastle/"
 fi
 
-step "Checking optional files"
+step "Cleaning pre-commit hooks"
 
-# These are left intentionally:
-warn "Kept: CLAUDE.md (project-specific, remove manually if needed)"
-warn "Kept: .husky/pre-commit (may have project-specific hooks)"
-warn "Kept: .lintstagedrc (may be project-specific)"
-warn "Kept: GitHub secrets (remove manually: gh secret delete ...)"
-warn "Kept: GitHub labels (remove manually via GitHub UI)"
+if [ -f ".husky/pre-commit" ]; then
+  sed -i 's/npm run check:file-tokens//' ".husky/pre-commit" 2>/dev/null || \
+    sed -i '' 's/npm run check:file-tokens//' ".husky/pre-commit" 2>/dev/null || true
+  # Remove empty lines left behind
+  sed -i '/^$/d' ".husky/pre-commit" 2>/dev/null || true
+  info "Removed check:file-tokens from pre-commit"
+fi
+
+step "Cleaning package.json"
+
+if [ -f "package.json" ] && command -v node &>/dev/null; then
+  node -e "
+    const pkg = require('./package.json');
+    const s = pkg.scripts || {};
+    const toRemove = ['ralph','ralph:setup','ralph:once','ralph:afk','ralph:cleanup','check:file-tokens'];
+    let changed = false;
+    for (const k of toRemove) { if (s[k]) { delete s[k]; changed = true; } }
+    if (changed) require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+  " 2>/dev/null && info "Removed RALPH scripts from package.json" || true
+fi
+
+# Remove version tracking
+if [ -f ".ralph-version" ]; then
+  rm ".ralph-version"
+  info "Removed: .ralph-version"
+fi
+
+step "Summary"
+
+warn "Preserved (remove manually if needed):"
+warn "  CLAUDE.md (project-specific instructions)"
+warn "  .claude/settings.local.json (permissions)"
+warn "  .husky/pre-commit (may have project-specific hooks)"
+warn "  .lintstagedrc, .prettierrc, .editorconfig, .gitattributes"
+warn "  GitHub secrets and labels"
 
 echo ""
 success "RALPH files removed."
 echo "  Commit the changes to finalize."
+echo "  To fully remove Claude Code: rm -rf .claude/ CLAUDE.md"

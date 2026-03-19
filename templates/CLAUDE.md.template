@@ -12,14 +12,46 @@
 - `{{CMD_BUILD}}` — Build
 - `{{CMD_TYPECHECK}}` — Type checking (required before commit)
 - `{{CMD_TEST}}` — Run tests (required before commit)
+- `{{CMD_FORMAT}}` — Format code (runs automatically on commit via lint-staged)
 
 ## Project Structure
 {{PROJECT_STRUCTURE}}
 
 ## Conventions
-- Git: GitFlow (main, dev, feature/*, ralph/*)
-- RALPH commits: prefix "RALPH:" required
+
+### Git
+- Branch model: GitFlow (`main`, `{{TARGET_BRANCH}}`, `feature/*`, `ralph/*`)
+- RALPH commits: prefix `RALPH:` required
+- Human commits: conventional commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`)
 - Path alias: `@/` maps to `src/`
+
+### Naming
+- Files: `kebab-case` (e.g., `user-profile.tsx`, `auth-service.ts`)
+- Components: `PascalCase` (e.g., `UserProfile`, `AuthProvider`)
+- Functions/variables: `camelCase`
+- Constants: `UPPER_SNAKE_CASE`
+- Types/Interfaces: `PascalCase` (e.g., `UserProfile`, `AuthConfig`)
+- Database tables: `snake_case` (e.g., `user_profiles`)
+- API routes: `kebab-case` (e.g., `/api/user-profile`)
+
+### Components
+- Default to Server Components. Only add `'use client'` when you need interactivity.
+- Push `'use client'` boundary as low as possible in the component tree.
+- Use Server Actions for mutations, Route Handlers for public APIs.
+
+### Database
+- Never modify migration files that have been applied.
+- Use the ORM for all queries — no raw SQL unless performance-critical.
+- Test database interactions with in-memory test database or test containers.
+
+### Error Handling
+- Use typed errors, not string messages.
+- Server Actions: return `{ success: boolean, error?: string }`, never throw.
+- API Routes: return proper HTTP status codes with JSON error bodies.
+- Client: use error boundaries for unexpected errors, inline messages for expected ones.
+
+## Ubiquitous Language
+{{UBIQUITOUS_LANGUAGE}}
 
 ## Off-Limits Files
 Do NOT modify these files:
@@ -27,9 +59,12 @@ Do NOT modify these files:
 - `{{CONFIG_FILES}}`
 - `.github/workflows/*` (CI/CD)
 - Applied migration files
+- `package-lock.json` (only `npm install` should modify this)
 
 ## Rules
 - Do not connect to real databases (use mocks or in-memory DB in tests)
 - Do not add dependencies without explicit request in the issue
 - Do not modify authentication configuration
 - Do not write user data in commit messages or comments
+- Do not modify files outside the scope of the assigned task
+- Keep files under 5500 tokens (~22KB). Split into modules if larger.

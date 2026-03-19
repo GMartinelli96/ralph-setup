@@ -48,7 +48,7 @@ fi
 echo "  Found $(echo "$IN_PROGRESS_TASKS" | jq 'length') in-progress/queued task(s)."
 
 # Detect active manual branches for conflict avoidance
-ACTIVE_BRANCHES=$(git branch -r --list 'origin/feature/*' 2>/dev/null | sed 's/ *origin\///' | tr '\n' ', ' || echo "none")
+ACTIVE_BRANCHES=$(git branch -r --list 'origin/feature/*' --list 'origin/hotfix/*' 2>/dev/null | sed 's/ *origin\///' | tr '\n' ', ' || echo "none")
 
 # --- Call orchestrator ---
 
@@ -73,8 +73,9 @@ $OPEN_PRS
 
 $ACTIVE_BRANCHES"
 
+# RALPH_ORCHESTRATOR_MODEL: override the orchestrator model (default: sonnet)
 RESULT=$(echo "$PROMPT" | claude -p \
-  --model sonnet \
+  --model "${RALPH_ORCHESTRATOR_MODEL:-sonnet}" \
   --allowedTools "Read,Grep,Glob")
 
 # --- Parse and dispatch ---

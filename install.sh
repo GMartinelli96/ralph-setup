@@ -2,17 +2,18 @@
 set -eo pipefail
 
 # ============================================================
-# RALPH Installer
+# RALPH Installer v0.1.0
 # Installs RALPH autonomous agent into an existing project.
 # ============================================================
 
 RALPH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RALPH_VERSION=$(cat "$RALPH_DIR/VERSION" 2>/dev/null || echo "dev")
 source "$RALPH_DIR/lib/utils.sh"
 
 echo ""
 echo -e "${BOLD}${CYAN}"
 echo "  ╔══════════════════════════════════════╗"
-echo "  ║         RALPH Setup Installer        ║"
+echo "  ║     RALPH Setup Installer v${RALPH_VERSION}     ║"
 echo "  ║   Autonomous Agent for GitHub Issues ║"
 echo "  ╚══════════════════════════════════════╝"
 echo -e "${NC}"
@@ -46,11 +47,14 @@ for arg in "$@"; do
       echo "Usage: bash ralph-setup/install.sh [options]"
       echo ""
       echo "Options:"
-      echo "  --update      Update generic files only (preserves CLAUDE.md)"
-      echo "  --extras      Install optional add-ons (bot, in-app reporting, hooks)"
+      echo "  --update      Update generic files only (preserves CLAUDE.md and project config)"
+      echo "  --extras      Install optional add-ons (in-app reporting, pre-commit hooks, clone-db)"
       echo "  --sandcastle  Install SandCastle Docker sandbox for local execution"
       echo "  --all         Install everything (extras + sandcastle)"
       echo "  --help        Show this help"
+      echo ""
+      echo "Core always includes: workflows, scripts, claude config, skills, hooks,"
+      echo "  issue templates, bot validation, pre-commit, .gitattributes, .prettierrc"
       exit 0
       ;;
   esac
@@ -69,7 +73,9 @@ fi
 
 if [ "$UPDATE_MODE" = true ]; then
   step "Update mode: refreshing generic files"
-  info "CLAUDE.md and project-specific files will NOT be touched."
+  info "CLAUDE.md, settings.local.json, and project-specific files will NOT be touched."
+  # Load target branch from existing config or default
+  TARGET_BRANCH="${RALPH_TARGET_BRANCH:-dev}"
 else
   step "Project configuration"
 
@@ -82,6 +88,8 @@ else
   CMD_BUILD=$(ask "Build command" "npm run build")
   CMD_TYPECHECK=$(ask "Typecheck command" "npm run typecheck")
   CMD_TEST=$(ask "Test command" "npm test")
+  CMD_FORMAT=$(ask "Format command" "npm run format")
+  TARGET_BRANCH=$(ask "Target branch (GitFlow integration branch)" "dev")
   CONFIG_FILES=$(ask "Config files (off-limits, comma-separated)" "next.config.ts, drizzle.config.ts")
 
   echo ""
@@ -94,37 +102,117 @@ else
     PROJECT_STRUCTURE="${PROJECT_STRUCTURE}- \`${line}\`"$'\n'
   done
   [ -z "$PROJECT_STRUCTURE" ] && PROJECT_STRUCTURE="- Check the repository structure"
+
+  echo ""
+  info "Ubiquitous language — domain-specific terms (one per line, empty to skip):"
+  info "Example: Tenant — An organization that owns workspaces and users"
+  UBIQUITOUS_LANGUAGE=""
+  while true; do
+    read -rp "  > " line
+    [ -z "$line" ] && break
+    UBIQUITOUS_LANGUAGE="${UBIQUITOUS_LANGUAGE}- **${line%%—*}** — ${line#*—}"$'\n'
+  done
+  [ -z "$UBIQUITOUS_LANGUAGE" ] && UBIQUITOUS_LANGUAGE="<!-- Add your domain terms here -->"
 fi
 
 # --- Install core files ---
 
 step "Installing core files"
 
-copy_directory "$RALPH_DIR/core/.github" ".github"
-copy_directory "$RALPH_DIR/core/scripts" "scripts"
-copy_directory "$RALPH_DIR/core/.claude" ".claude"
+# --- Workflows (with conflict check) ---
+info "Installing GitHub workflows..."
+for wf in ralph-work.yml ralph-dispatch.yml ralph-validate-issue.yml; do
+  src="$RALPH_DIR/core/.github/workflows/$wf"
+  dest=".github/workflows/$wf"
+  if [ -f "$src" ]; then
+    check_workflow_conflict "$src" "$dest"
+    copy_file "$src" "$dest"
+  fi
+done
 
-# Husky, lint-staged, token check
-copy_file "$RALPH_DIR/core/.husky/pre-commit" ".husky/pre-commit"
-copy_file "$RALPH_DIR/core/.lintstagedrc" ".lintstagedrc"
+# --- Issue templates ---
+info "Installing issue templates..."
+copy_file "$RALPH_DIR/core/.github/ISSUE_TEMPLATE/ralph-task.yml" ".github/ISSUE_TEMPLATE/ralph-task.yml"
+copy_file "$RALPH_DIR/core/.github/ISSUE_TEMPLATE/manual-task.yml" ".github/ISSUE_TEMPLATE/manual-task.yml"
+
+# --- Scripts ---
+info "Installing scripts..."
+copy_file "$RALPH_DIR/core/scripts/ralph-dispatch.sh" "scripts/ralph-dispatch.sh"
+copy_file "$RALPH_DIR/core/scripts/ralph-dispatch-prompt.md" "scripts/ralph-dispatch-prompt.md"
+copy_file "$RALPH_DIR/core/scripts/ralph-worker-run.sh" "scripts/ralph-worker-run.sh"
+copy_file "$RALPH_DIR/core/scripts/ralph-worker-prompt.md" "scripts/ralph-worker-prompt.md"
 copy_file "$RALPH_DIR/core/scripts/check-file-tokens.sh" "scripts/check-file-tokens.sh"
 
 # Make scripts executable
 chmod +x scripts/ralph-dispatch.sh 2>/dev/null || true
 chmod +x scripts/ralph-worker-run.sh 2>/dev/null || true
 chmod +x scripts/check-file-tokens.sh 2>/dev/null || true
-chmod +x .claude/hooks/block-npx-tsc.sh 2>/dev/null || true
 
-# Native .sandcastle/ config (for `sandcastle run` CLI)
-copy_directory "$RALPH_DIR/core/.sandcastle" ".sandcastle"
+# --- Claude config (MERGE, don't overwrite) ---
+info "Installing Claude Code configuration..."
 
-# Generate settings.local.json if it doesn't exist
-if [ ! -f ".claude/settings.local.json" ]; then
-  copy_file "$RALPH_DIR/templates/settings.local.json.template" ".claude/settings.local.json"
-  info "Created .claude/settings.local.json with base permissions. Customize as needed."
+# Merge settings.json hooks (preserves existing hooks)
+mkdir -p ".claude"
+merge_claude_settings "$RALPH_DIR/core/.claude/settings.json" ".claude/settings.json"
+
+# Copy hooks (optional)
+if [ "$UPDATE_MODE" = true ]; then
+  # In update mode, always copy hooks
+  copy_file "$RALPH_DIR/core/.claude/hooks/block-npx-tsc.sh" ".claude/hooks/block-npx-tsc.sh"
+else
+  if ask_yes_no "Install 'block-npx-tsc' hook? (forces npm run typecheck instead of npx tsc)"; then
+    mkdir -p ".claude/hooks"
+    copy_file "$RALPH_DIR/core/.claude/hooks/block-npx-tsc.sh" ".claude/hooks/block-npx-tsc.sh"
+    chmod +x .claude/hooks/block-npx-tsc.sh 2>/dev/null || true
+  else
+    info "Skipped block-npx-tsc hook."
+    # If hook not installed, remove it from settings.json if we just merged it
+    if [ -f ".claude/settings.json" ]; then
+      local_settings=$(jq 'del(.hooks.PreToolUse[] | select(.hooks[].command | contains("block-npx-tsc")))' ".claude/settings.json" 2>/dev/null)
+      if [ -n "$local_settings" ]; then
+        echo "$local_settings" | jq '.' > ".claude/settings.json"
+      fi
+    fi
+  fi
 fi
 
-success "Core files installed (workflows, scripts, claude config, skills, hooks, sandcastle native)."
+# Copy skills (preserve existing, add RALPH ones)
+info "Installing Claude Code skills..."
+for skill_dir in "$RALPH_DIR/core/.claude/skills/"*/; do
+  skill_name=$(basename "$skill_dir")
+  mkdir -p ".claude/skills/$skill_name"
+  for skill_file in "$skill_dir"*; do
+    [ -f "$skill_file" ] || continue
+    copy_file "$skill_file" ".claude/skills/$skill_name/$(basename "$skill_file")"
+  done
+done
+
+# Generate settings.local.json if it doesn't exist (never overwrite permissions)
+copy_if_missing "$RALPH_DIR/templates/settings.local.json.template" ".claude/settings.local.json"
+
+# --- Pre-commit hooks (MERGE, don't overwrite) ---
+info "Installing pre-commit hooks..."
+mkdir -p ".husky"
+merge_pre_commit "$RALPH_DIR/core/.husky/pre-commit" ".husky/pre-commit"
+chmod +x .husky/pre-commit 2>/dev/null || true
+
+# Lint-staged config (only if doesn't exist)
+copy_if_missing "$RALPH_DIR/core/.lintstagedrc" ".lintstagedrc"
+
+# --- Add check:file-tokens script to package.json ---
+add_npm_script "check:file-tokens" "bash scripts/check-file-tokens.sh"
+
+# --- Native .sandcastle/ config ---
+info "Installing native SandCastle config..."
+copy_directory "$RALPH_DIR/core/.sandcastle" ".sandcastle"
+
+# --- Project config files (only if don't exist) ---
+info "Installing project config files..."
+copy_if_missing "$RALPH_DIR/templates/.prettierrc" ".prettierrc"
+copy_if_missing "$RALPH_DIR/templates/.editorconfig" ".editorconfig"
+copy_if_missing "$RALPH_DIR/templates/.gitattributes" ".gitattributes"
+
+success "Core files installed."
 
 # --- Generate CLAUDE.md ---
 
@@ -132,12 +220,11 @@ if [ "$UPDATE_MODE" = false ]; then
   step "Generating CLAUDE.md"
 
   if [ -f "CLAUDE.md" ]; then
-    warn "CLAUDE.md already exists. Overwrite? (y/N)"
-    read -r OVERWRITE
-    if [[ ! "$OVERWRITE" =~ ^[Yy] ]]; then
-      info "Keeping existing CLAUDE.md."
-    else
+    warn "CLAUDE.md already exists."
+    if ask_yes_no "Overwrite?" "n"; then
       generate_claude_md=true
+    else
+      info "Keeping existing CLAUDE.md."
     fi
   else
     generate_claude_md=true
@@ -154,9 +241,33 @@ if [ "$UPDATE_MODE" = false ]; then
       -e "s|{{CMD_BUILD}}|$CMD_BUILD|g" \
       -e "s|{{CMD_TYPECHECK}}|$CMD_TYPECHECK|g" \
       -e "s|{{CMD_TEST}}|$CMD_TEST|g" \
+      -e "s|{{CMD_FORMAT}}|$CMD_FORMAT|g" \
+      -e "s|{{TARGET_BRANCH}}|$TARGET_BRANCH|g" \
       -e "s|{{CONFIG_FILES}}|$CONFIG_FILES|g" \
-      -e "s|{{PROJECT_STRUCTURE}}|$PROJECT_STRUCTURE|g" \
-      "$RALPH_DIR/templates/CLAUDE.md.template" > CLAUDE.md
+      "$RALPH_DIR/templates/CLAUDE.md.template" > CLAUDE.md.tmp
+
+    # Handle multi-line replacements (sed can't do these well)
+    python3 -c "
+import sys
+content = open('CLAUDE.md.tmp').read()
+content = content.replace('{{PROJECT_STRUCTURE}}', '''$PROJECT_STRUCTURE''')
+content = content.replace('{{UBIQUITOUS_LANGUAGE}}', '''$UBIQUITOUS_LANGUAGE''')
+open('CLAUDE.md', 'w').write(content)
+" 2>/dev/null || {
+      # Fallback if python3 not available: use node
+      node -e "
+const fs = require('fs');
+let content = fs.readFileSync('CLAUDE.md.tmp', 'utf8');
+content = content.replace('{{PROJECT_STRUCTURE}}', \`$PROJECT_STRUCTURE\`);
+content = content.replace('{{UBIQUITOUS_LANGUAGE}}', \`$UBIQUITOUS_LANGUAGE\`);
+fs.writeFileSync('CLAUDE.md', content);
+" 2>/dev/null || {
+        # Last fallback: just use sed result with placeholders
+        mv CLAUDE.md.tmp CLAUDE.md
+        warn "Could not replace multi-line placeholders. Edit CLAUDE.md manually."
+      }
+    }
+    rm -f CLAUDE.md.tmp
 
     success "CLAUDE.md generated. Review and customize it."
   fi
@@ -166,14 +277,6 @@ fi
 
 if [ "$INSTALL_EXTRAS" = true ]; then
   step "Installing extras"
-
-  # Bot validation
-  if ask_yes_no "Install issue validation bot?"; then
-    copy_file \
-      "$RALPH_DIR/extras/bot-validation/.github/workflows/ralph-validate-issue.yml" \
-      ".github/workflows/ralph-validate-issue.yml"
-    success "Bot validation workflow installed."
-  fi
 
   # In-app reporting
   if ask_yes_no "Install in-app reporting components?"; then
@@ -189,14 +292,14 @@ if [ "$INSTALL_EXTRAS" = true ]; then
     success "In-app reporting components installed."
   fi
 
-  # Pre-commit hooks
-  if ask_yes_no "Setup pre-commit hooks (Husky + lint-staged)?"; then
+  # Pre-commit hooks (full setup with npm install)
+  if ask_yes_no "Install Husky + lint-staged packages? (npm install -D)"; then
     bash "$RALPH_DIR/extras/pre-commit/setup-hooks.sh"
-    success "Pre-commit hooks configured."
+    success "Pre-commit packages installed."
   fi
 
   # Clone DB to local
-  if ask_yes_no "Install clone-db-to-local script (clones staging DB to local Docker)?"; then
+  if ask_yes_no "Install clone-db-to-local script?"; then
     copy_file "$RALPH_DIR/extras/clone-db-local/clone-db-to-local.sh" "scripts/clone-db-to-local.sh"
     chmod +x scripts/clone-db-to-local.sh 2>/dev/null || true
     info "Usage: bash scripts/clone-db-to-local.sh staging"
@@ -212,24 +315,18 @@ if [ "$INSTALL_SANDCASTLE" = true ]; then
   copy_directory "$RALPH_DIR/sandcastle" "sandcastle"
   chmod +x sandcastle/setup.sh sandcastle/once.sh sandcastle/afk.sh sandcastle/cleanup.sh 2>/dev/null || true
 
-  # Check if package.json exists and add ralph script
+  # Add ralph scripts to package.json
   if [ -f "package.json" ]; then
     if ! grep -q '"ralph"' package.json; then
-      if ask_yes_no "Add 'ralph' script to package.json?"; then
-        node -e "
-          const pkg = require('./package.json');
-          pkg.scripts = pkg.scripts || {};
-          pkg.scripts.ralph = 'sandcastle run';
-          pkg.scripts['ralph:setup'] = 'bash sandcastle/setup.sh';
-          pkg.scripts['ralph:once'] = 'bash sandcastle/once.sh';
-          pkg.scripts['ralph:afk'] = 'bash sandcastle/afk.sh 10';
-          pkg.scripts['ralph:cleanup'] = 'bash sandcastle/cleanup.sh';
-          require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
-        "
-        success "Added ralph scripts to package.json."
+      if ask_yes_no "Add 'ralph' scripts to package.json?"; then
+        add_npm_script "ralph" "sandcastle run"
+        add_npm_script "ralph:setup" "bash sandcastle/setup.sh"
+        add_npm_script "ralph:once" "bash sandcastle/once.sh"
+        add_npm_script "ralph:afk" "bash sandcastle/afk.sh 10"
+        add_npm_script "ralph:cleanup" "bash sandcastle/cleanup.sh"
       fi
     else
-      info "ralph script already exists in package.json."
+      info "ralph scripts already exist in package.json."
     fi
   fi
 
@@ -244,12 +341,20 @@ fi
 step "GitHub configuration"
 
 if has_remote; then
-  if ask_yes_no "Create labels in GitHub repo?"; then
+  if ask_yes_no "Create RALPH labels in GitHub repo?"; then
     bash "$RALPH_DIR/lib/setup-labels.sh"
   fi
 
   if ask_yes_no "Configure GitHub secrets (CLAUDE_CODE_OAUTH_TOKEN, GH_READ_TOKEN)?"; then
     bash "$RALPH_DIR/lib/setup-secrets.sh"
+  fi
+
+  # Set target branch as repo variable (for configurable workflows)
+  if [ -n "$TARGET_BRANCH" ] && [ "$TARGET_BRANCH" != "dev" ]; then
+    if ask_yes_no "Set RALPH_TARGET_BRANCH='$TARGET_BRANCH' as GitHub repo variable?"; then
+      gh variable set RALPH_TARGET_BRANCH --body "$TARGET_BRANCH" 2>/dev/null || \
+        warn "Could not set repo variable. Set manually: Settings > Variables > RALPH_TARGET_BRANCH=$TARGET_BRANCH"
+    fi
   fi
 else
   warn "No remote configured. Skipping GitHub setup."
@@ -258,18 +363,24 @@ else
   info "  bash $RALPH_DIR/lib/setup-secrets.sh"
 fi
 
+# --- Version tracking ---
+
+echo "$RALPH_VERSION" > .ralph-version
+info "RALPH version $RALPH_VERSION tracked in .ralph-version"
+
 # --- Summary ---
 
 echo ""
 echo -e "${BOLD}${GREEN}"
 echo "  ╔══════════════════════════════════════╗"
-echo "  ║        RALPH Setup Complete!         ║"
+echo "  ║     RALPH Setup Complete! v${RALPH_VERSION}     ║"
 echo "  ╚══════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
 echo "  Core files installed:"
 echo "    .github/workflows/ralph-work.yml"
 echo "    .github/workflows/ralph-dispatch.yml"
+echo "    .github/workflows/ralph-validate-issue.yml"
 echo "    .github/ISSUE_TEMPLATE/ralph-task.yml"
 echo "    .github/ISSUE_TEMPLATE/manual-task.yml"
 echo "    scripts/ralph-dispatch.sh + prompt"
@@ -277,9 +388,11 @@ echo "    scripts/ralph-worker-run.sh + prompt"
 echo "    scripts/check-file-tokens.sh"
 echo "    .claude/settings.json + hooks + skills"
 echo "    .husky/pre-commit + .lintstagedrc"
+echo "    .prettierrc + .editorconfig + .gitattributes"
+echo "    .sandcastle/ (native SandCastle config)"
 [ "$UPDATE_MODE" = false ] && echo "    CLAUDE.md"
 [ "$INSTALL_SANDCASTLE" = true ] && echo "    sandcastle/ (Docker sandbox)"
-[ "$INSTALL_EXTRAS" = true ] && echo "    extras (bot, reporting, hooks)"
+[ "$INSTALL_EXTRAS" = true ] && echo "    extras (reporting, hooks, clone-db)"
 echo ""
 echo "  Next steps:"
 echo "    1. Review and customize CLAUDE.md for your project"
@@ -290,4 +403,7 @@ echo "    5. Check: gh run list --workflow=ralph-work.yml"
 echo ""
 echo "  To update RALPH later:"
 echo "    bash $RALPH_DIR/install.sh --update"
+echo ""
+echo "  To uninstall RALPH:"
+echo "    bash $RALPH_DIR/uninstall.sh"
 echo ""

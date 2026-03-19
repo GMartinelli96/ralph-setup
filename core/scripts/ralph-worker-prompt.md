@@ -22,6 +22,8 @@ Use Read, Grep, Glob to understand the relevant code before changing anything.
 
 ## 5. Quality Checks
 
+Use the project's standard commands as defined in CLAUDE.md. The examples below assume npm.
+
 Before committing, run (in order):
 1. Type checking (e.g. `npm run typecheck`)
 2. Tests (e.g. `npm test`)

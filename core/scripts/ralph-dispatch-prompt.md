@@ -44,7 +44,7 @@ Then, wrap your JSON array in `<task_json>` tags:
 
 Rules:
 - `branch_name`: `ralph/<descriptive-slug>-<unix-timestamp>`
-- `target_branch`: always `"dev"`
+- `target_branch`: the branch configured in RALPH_TARGET_BRANCH (default: `"dev"`)
 - Use current unix timestamp, same for all tasks in a batch
 
 If NO actionable tasks: `<task_json>[]</task_json>`

@@ -22,6 +22,11 @@ echo "Issues:  $ISSUE_NUMBERS"
 echo "Task:    ${TASK_PROMPT:0:120}..."
 echo ""
 
+# --- Check for CLAUDE.md ---
+if [ ! -f "CLAUDE.md" ]; then
+  echo "WARNING: CLAUDE.md not found in repo root. Continuing without project conventions."
+fi
+
 # --- Create work branch ---
 git checkout -b "$BRANCH_NAME"
 
@@ -74,8 +79,10 @@ echo "$FULL_PROMPT" | claude -p \
 # --- Extract PR metadata ---
 RESULT=$(jq -r "$final_result" "$tmpfile")
 
-PR_TITLE=$(echo "$RESULT" | grep -oP '(?<=<pr_title>).*?(?=</pr_title>)' 2>/dev/null || \
-  echo "$RESULT" | sed -n '/<pr_title>/,/<\/pr_title>/p' | sed '1d;$d')
+PR_TITLE=$(echo "$RESULT" | sed -n 's/.*<pr_title>\(.*\)<\/pr_title>.*/\1/p' | head -n 1)
+if [ -z "$PR_TITLE" ]; then
+  PR_TITLE=$(echo "$RESULT" | sed -n '/<pr_title>/,/<\/pr_title>/p' | sed '1d;$d')
+fi
 PR_DESCRIPTION=$(echo "$RESULT" | sed -n '/<pr_description>/,/<\/pr_description>/p' | sed '1d;$d')
 
 # Fallback if Claude didn't output XML tags

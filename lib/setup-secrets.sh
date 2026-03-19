@@ -34,7 +34,7 @@ setup_secret() {
 
   echo "  Paste value (hidden):"
   read -rs TOKEN
-  echo "$TOKEN" | gh secret set "$name" --repo "$REPO"
+  printf '%s' "$TOKEN" | gh secret set "$name" --repo "$REPO"
   echo "  Set."
   echo ""
 }

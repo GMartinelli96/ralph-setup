@@ -8,9 +8,10 @@ RALPH uses Claude Code to read issues, explore your codebase, implement changes,
 
 ```
 Issue created with label "ralph"
-    → Dispatcher analyzes open issues (Claude Sonnet)
+    → Bot validates issue quality and classifies AFK/HITL
+    → Dispatcher analyzes open issues (Claude Sonnet, configurable)
     → Worker implements the task (Claude Code on GitHub Actions)
-    → PR created targeting dev branch
+    → PR created targeting dev branch (configurable)
     → Human reviews and merges
 ```
 
@@ -18,7 +19,7 @@ Issue created with label "ralph"
 
 ```bash
 # 1. Clone this repo (once)
-git clone git@github.com:YOUR_ORG/ralph-setup.git ~/ralph-setup
+git clone git@github.com:olimpocode-tech/ralph-setup.git ~/ralph-setup
 
 # 2. Go to your project
 cd /your/project
@@ -30,10 +31,12 @@ bash ~/ralph-setup/install.sh
 ```
 
 The installer will:
-- Copy workflow files, scripts, and issue templates
+- **Merge** Claude Code config (preserves your existing hooks and skills)
 - Generate a `CLAUDE.md` tailored to your project
+- Install workflows, scripts, issue templates, and bot validation
+- Copy `.prettierrc`, `.editorconfig`, `.gitattributes` (only if missing)
 - Optionally create GitHub labels and configure secrets
-- Optionally install extras (validation bot, in-app reporting, pre-commit hooks)
+- Optionally install extras (in-app reporting, pre-commit hooks, clone-db)
 
 ## Requirements
 
@@ -54,20 +57,26 @@ The installer will:
   workflows/
     ralph-work.yml              # Worker: executes a single task
     ralph-dispatch.yml          # Dispatcher: triggers on label or manual
+    ralph-validate-issue.yml    # Bot: auto-validates and classifies issues
   ISSUE_TEMPLATE/
     ralph-task.yml              # Issue template for RALPH tasks
     manual-task.yml             # Issue template for human tasks
 .claude/
-  settings.json                 # Hook configuration
-  hooks/block-npx-tsc.sh        # Enforces npm run typecheck
+  settings.json                 # Hook configuration (merged with existing)
+  hooks/block-npx-tsc.sh        # Enforces npm run typecheck (optional)
   skills/do-work/               # Implementation workflow (DB-TDD, Frontend-TDD)
   skills/create-refactor-rfc/   # RFC creation skill
+  settings.local.json           # Permissions (only created if missing)
 scripts/
   ralph-dispatch.sh + prompt    # Orchestrator
   ralph-worker-run.sh + prompt  # Worker
   check-file-tokens.sh          # Pre-commit: blocks large files (>5500 tokens)
-.husky/pre-commit               # Runs lint-staged + typecheck + token check
-.lintstagedrc                   # Prettier on staged files
+.husky/pre-commit               # Runs lint-staged + typecheck + token check (merged)
+.lintstagedrc                   # Prettier on staged files (only if missing)
+.prettierrc                     # Code formatting config (only if missing)
+.editorconfig                   # Editor settings (only if missing)
+.gitattributes                  # Line ending normalization (only if missing)
+.sandcastle/                    # Native SandCastle config
 CLAUDE.md                       # Project-specific instructions for Claude
 ```
 
@@ -91,9 +100,8 @@ sandcastle/
 
 | Extra | Files | Purpose |
 |---|---|---|
-| Bot validation | `.github/workflows/ralph-validate-issue.yml` | Auto-validates issue quality, classifies AFK/HITL |
 | In-app reporting | `report-button.tsx`, `api/report/route.ts` | "Report Bug" button that creates GitHub Issues |
-| Pre-commit hooks | Husky + lint-staged setup | Auto-format on commit |
+| Pre-commit hooks | Husky + lint-staged setup | Auto-format on commit (npm install -D) |
 | Clone DB local | `scripts/clone-db-to-local.sh` | Clone staging DB to local Docker for safe testing |
 
 ### Install everything
@@ -145,6 +153,22 @@ bash ~/ralph-setup/install.sh --update
 
 This updates generic files without touching `CLAUDE.md`.
 
+### Uninstall RALPH
+
+```bash
+cd /your/project
+bash ~/ralph-setup/uninstall.sh
+```
+
+Removes all RALPH files but preserves `CLAUDE.md`, `.claude/settings.local.json`, and project config files.
+
+## Configuration
+
+| Variable | Where | Default | Purpose |
+|---|---|---|---|
+| `RALPH_TARGET_BRANCH` | GitHub repo variable | `dev` | Integration branch for PRs |
+| `RALPH_ORCHESTRATOR_MODEL` | Env in dispatch workflow | `sonnet` | Claude model for issue orchestration |
+
 ## Git Workflow
 
 RALPH is designed for GitFlow:
@@ -157,7 +181,7 @@ main ─────────────────────────
 ```
 
 - All RALPH branches: `ralph/<slug>-<timestamp>`
-- All RALPH PRs target: `dev`
+- All RALPH PRs target: `dev` (configurable via `RALPH_TARGET_BRANCH` repo variable)
 - All RALPH commits: `RALPH: <description> (Issue #XX)`
 
 ## Security

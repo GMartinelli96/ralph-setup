@@ -10,22 +10,10 @@ const GITHUB_OWNER = "{{GITHUB_OWNER}}";
 const GITHUB_REPO = "{{GITHUB_REPO}}";
 const GITHUB_TOKEN = process.env.GH_ISSUE_TOKEN;
 
-// In-memory rate limiting (use Redis/Upstash in production)
-const rateLimit = new Map<string, { count: number; resetAt: number }>();
-const MAX_REPORTS = 5;
-const WINDOW_MS = 3600000; // 1 hour
-
-function checkRate(id: string): boolean {
-  const now = Date.now();
-  const entry = rateLimit.get(id);
-  if (!entry || now > entry.resetAt) {
-    rateLimit.set(id, { count: 1, resetAt: now + WINDOW_MS });
-    return true;
-  }
-  if (entry.count >= MAX_REPORTS) return false;
-  entry.count++;
-  return true;
-}
+// TODO: Add rate limiting using Upstash Redis (@upstash/ratelimit) for production.
+// In-memory rate limiting (Map) does NOT work on Vercel serverless because each
+// invocation may run in a separate process/container with its own memory space.
+// See: https://upstash.com/docs/redis/sdks/ratelimit-ts/overview
 
 function sanitize(s: string): string {
   return s.replace(/</g, "&lt;").replace(/>/g, "&gt;").slice(0, 5000);
@@ -51,11 +39,7 @@ export async function POST(req: NextRequest) {
   }
 
   // TODO: Replace with your auth system
-  const userId = "anonymous";
-
-  if (!checkRate(userId)) {
-    return NextResponse.json({ error: "Too many reports. Try again later." }, { status: 429 });
-  }
+  // const userId = "anonymous";
 
   let body: ReportBody;
   try {
