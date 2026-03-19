@@ -115,7 +115,16 @@ chmod +x scripts/ralph-worker-run.sh 2>/dev/null || true
 chmod +x scripts/check-file-tokens.sh 2>/dev/null || true
 chmod +x .claude/hooks/block-npx-tsc.sh 2>/dev/null || true
 
-success "Core files installed (workflows, scripts, claude config, skills, hooks)."
+# Native .sandcastle/ config (for `sandcastle run` CLI)
+copy_directory "$RALPH_DIR/core/.sandcastle" ".sandcastle"
+
+# Generate settings.local.json if it doesn't exist
+if [ ! -f ".claude/settings.local.json" ]; then
+  copy_file "$RALPH_DIR/templates/settings.local.json.template" ".claude/settings.local.json"
+  info "Created .claude/settings.local.json with base permissions. Customize as needed."
+fi
+
+success "Core files installed (workflows, scripts, claude config, skills, hooks, sandcastle native)."
 
 # --- Generate CLAUDE.md ---
 
@@ -184,6 +193,14 @@ if [ "$INSTALL_EXTRAS" = true ]; then
   if ask_yes_no "Setup pre-commit hooks (Husky + lint-staged)?"; then
     bash "$RALPH_DIR/extras/pre-commit/setup-hooks.sh"
     success "Pre-commit hooks configured."
+  fi
+
+  # Clone DB to local
+  if ask_yes_no "Install clone-db-to-local script (clones staging DB to local Docker)?"; then
+    copy_file "$RALPH_DIR/extras/clone-db-local/clone-db-to-local.sh" "scripts/clone-db-to-local.sh"
+    chmod +x scripts/clone-db-to-local.sh 2>/dev/null || true
+    info "Usage: bash scripts/clone-db-to-local.sh staging"
+    success "Clone DB script installed."
   fi
 fi
 

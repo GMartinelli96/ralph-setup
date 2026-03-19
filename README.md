@@ -94,6 +94,7 @@ sandcastle/
 | Bot validation | `.github/workflows/ralph-validate-issue.yml` | Auto-validates issue quality, classifies AFK/HITL |
 | In-app reporting | `report-button.tsx`, `api/report/route.ts` | "Report Bug" button that creates GitHub Issues |
 | Pre-commit hooks | Husky + lint-staged setup | Auto-format on commit |
+| Clone DB local | `scripts/clone-db-to-local.sh` | Clone staging DB to local Docker for safe testing |
 
 ### Install everything
 
@@ -187,3 +188,4 @@ Detailed documentation in the `docs/` folder:
 - [In-App Reporting](docs/04-IN-APP-REPORTING.md)
 - [FAQ](docs/05-FAQ.md)
 - [SandCastle](docs/06-SANDCASTLE.md)
+- [SandCastle Troubleshooting](docs/07-SANDCASTLE-TROUBLESHOOTING.md)
