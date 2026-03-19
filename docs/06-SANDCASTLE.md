@@ -56,6 +56,8 @@ Runs 10 iterations autonomously. Each iteration:
 4. Commits with `RALPH:` prefix
 5. Moves to next iteration (or stops if all done)
 
+Failed iterations are logged but don't stop the loop. Logs are saved to `sandcastle/logs/` with timestamps. A summary of successes/failures is printed at the end.
+
 ### Cleanup
 
 ```bash

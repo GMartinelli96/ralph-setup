@@ -60,6 +60,18 @@ export default function Layout({ children }) {
 }
 ```
 
+## Rate Limiting
+
+The default `route.ts` template does **not** include rate limiting. On Vercel serverless, in-memory rate limiting (e.g., `new Map()`) resets on every cold start and is ineffective.
+
+For production, add rate limiting with [Upstash Ratelimit](https://github.com/upstash/ratelimit):
+
+```bash
+npm install @upstash/ratelimit @upstash/redis
+```
+
+See the TODO comment in the generated `route.ts` for implementation guidance.
+
 ## Dev vs Production
 
 | Aspect | Development | Production |
@@ -67,7 +79,7 @@ export default function Layout({ children }) {
 | Auto-captured data | Everything (stack trace, state) | Route, browser, timestamp only |
 | Label | `dev-report` | `user-report` |
 | Auto-label `ralph` | Yes (if bot validates) | Never (needs human triage) |
-| Rate limit | Relaxed | 5 reports/user/hour |
+| Rate limit | None by default | Add Upstash Ratelimit |
 
 ## GDPR Notes
 

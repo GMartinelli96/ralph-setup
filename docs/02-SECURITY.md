@@ -46,8 +46,8 @@ The `--dangerously-skip-permissions` flag is acceptable here because:
 ## Database Protection
 
 RALPH must NEVER access real databases. Tests in the runner should use:
-- In-memory databases (PGlite, SQLite)
-- Test containers
+- In-memory test databases (SQLite, PGlite, or similar)
+- Test containers (e.g., Testcontainers with PostgreSQL)
 - Mocked database layers
 
 RALPH can write migration files but must NOT execute them.
@@ -77,9 +77,18 @@ When using the in-app report button with production users (EU/Italy):
 
 ## Branch Protection
 
-Configure on the `dev` branch:
+Configure on your target branch (default: `dev`, configurable via `RALPH_TARGET_BRANCH`):
 - Require pull request before merging
 - Require status checks (typecheck, tests)
 - Do not allow bypassing settings
 
 This ensures RALPH's code always goes through human review.
+
+## Install Safety
+
+The installer uses safe merge strategies:
+- `.claude/settings.json` hooks are **merged**, not overwritten — existing hooks are preserved
+- `.claude/settings.local.json` is only created if **missing** — existing permissions are never touched
+- `.husky/pre-commit` lines are **appended** — existing hooks are preserved
+- Config files (`.prettierrc`, `.editorconfig`, `.gitattributes`, `.lintstagedrc`) are only created if **missing**
+- A `.bak` backup is created before any file is overwritten

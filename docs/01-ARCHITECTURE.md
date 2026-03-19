@@ -14,23 +14,35 @@ Gathers context:
 - In-progress/queued workflow runs
 - Active manual feature branches
 
-Calls Claude Sonnet as orchestrator to decide which issues to work on.
+Calls Claude as orchestrator (model configurable via `RALPH_ORCHESTRATOR_MODEL`, default: Sonnet) to decide which issues to work on.
 
-### 2. Orchestrator (Claude Sonnet)
+### 1b. Bot Validator (`ralph-validate-issue.yml`)
+
+Triggers on: every issue opened or edited (before `ralph` label is applied).
+
+Automatically:
+- Checks issue completeness (description length, acceptance criteria)
+- Detects error traces and file hints
+- Estimates complexity (low/medium/high)
+- Dev reports with clear errors → auto-labeled `ralph`
+- User reports from production → labeled `needs-triage`
+- Incomplete issues → comments with what's missing
+
+### 2. Orchestrator (Claude, configurable model)
 
 Runs inside the dispatcher. Receives all context and:
 - Classifies each issue: AFK (autonomous) vs HITL (human needed)
 - Builds dependency graph from "Blocked by" sections
-- Detects conflicts (same files, same area, same as manual branches)
+- Detects conflicts (same files, same area, same as manual/hotfix branches)
 - Selects actionable tasks and generates focused prompts
 - Outputs JSON: `branch_name`, `issue_numbers`, `prompt`
 
-Uses Sonnet (not Opus) because it only needs to analyze and decide, not write code. Faster and cheaper.
+Uses Sonnet by default (configurable via `RALPH_ORCHESTRATOR_MODEL` env var) because it only needs to analyze and decide, not write code. Faster and cheaper.
 
 ### 3. Worker (Claude Code on GitHub Actions)
 
 One worker per task. Each runs in a separate GitHub Actions job:
-1. Creates branch `ralph/<slug>-<timestamp>` from `dev`
+1. Creates branch `ralph/<slug>-<timestamp>` from target branch (configurable, default: `dev`)
 2. Fetches full issue context via `gh issue view`
 3. Fetches last 10 RALPH commits for context
 4. Assembles prompt: task + issue + history + worker instructions
@@ -44,17 +56,21 @@ One worker per task. Each runs in a separate GitHub Actions job:
 
 ```
                  Issue #42 created
-                 label: "ralph"
                        |
                        v
-            ralph-dispatch.yml triggers
+            ralph-validate-issue.yml triggers
+            Bot checks quality, estimates complexity
+            Adds label: "ralph" (if AFK) or "needs-triage"
+                       |
+                       v
+            ralph-dispatch.yml triggers (on "ralph" label)
                        |
                        v
             ralph-dispatch.sh runs
-            Fetches: issues, PRs, runs
+            Fetches: issues, PRs, runs, hotfix branches
                        |
                        v
-            Claude Sonnet (orchestrator)
+            Claude orchestrator (model: RALPH_ORCHESTRATOR_MODEL)
             Classifies, selects, generates prompt
                        |
                        v
@@ -65,7 +81,7 @@ One worker per task. Each runs in a separate GitHub Actions job:
                        |
                        v
             ralph-work.yml job starts
-            Checkout dev, npm ci, install claude
+            Checkout target branch, npm ci, install claude
                        |
                        v
             ralph-worker-run.sh
@@ -80,7 +96,7 @@ One worker per task. Each runs in a separate GitHub Actions job:
                        |
                        v
             Workflow pushes branch, creates PR
-            PR: ralph/fix-42-1739034000 → dev
+            PR: ralph/fix-42-1739034000 → target branch
                        |
                        v
             Human reviews PR
@@ -94,7 +110,7 @@ The dispatcher prevents conflicts at three levels:
 
 1. **With other RALPH work**: Checks open PRs and running workflows. Won't dispatch duplicate work.
 2. **Between parallel tasks**: Orchestrator detects issues that touch the same files/area and only dispatches one.
-3. **With manual work**: Lists active `feature/*` branches and avoids conflicting areas (best effort — the orchestrator infers from branch names).
+3. **With manual work**: Lists active `feature/*` and `hotfix/*` branches and avoids conflicting areas (best effort — the orchestrator infers from branch names).
 
 ## File Locations
 
@@ -102,8 +118,31 @@ The dispatcher prevents conflicts at three levels:
 |---|---|
 | Worker workflow | `.github/workflows/ralph-work.yml` |
 | Dispatch workflow | `.github/workflows/ralph-dispatch.yml` |
+| Bot validation | `.github/workflows/ralph-validate-issue.yml` |
+| Issue template (RALPH) | `.github/ISSUE_TEMPLATE/ralph-task.yml` |
+| Issue template (HITL) | `.github/ISSUE_TEMPLATE/manual-task.yml` |
 | Dispatcher script | `scripts/ralph-dispatch.sh` |
 | Orchestrator prompt | `scripts/ralph-dispatch-prompt.md` |
 | Worker script | `scripts/ralph-worker-run.sh` |
 | Worker prompt | `scripts/ralph-worker-prompt.md` |
+| File token check | `scripts/check-file-tokens.sh` |
 | Project context | `CLAUDE.md` (repo root) |
+| Claude hooks | `.claude/settings.json` |
+| Claude skills | `.claude/skills/do-work/`, `.claude/skills/create-refactor-rfc/` |
+| Claude permissions | `.claude/settings.local.json` |
+
+## Configuration
+
+| Variable | Where | Default | Purpose |
+|---|---|---|---|
+| `RALPH_TARGET_BRANCH` | GitHub repo variable | `dev` | Integration branch for PRs |
+| `RALPH_ORCHESTRATOR_MODEL` | Env in dispatch workflow | `sonnet` | Claude model for orchestration |
+
+## Install Behavior
+
+The installer (`install.sh`) uses **merge strategies** to avoid destroying existing configuration:
+
+- `.claude/settings.json` — RALPH hooks are **merged** with existing hooks (not overwritten)
+- `.husky/pre-commit` — RALPH lines are **appended** if not already present
+- `.claude/settings.local.json` — only created if **missing** (never overwrites permissions)
+- `.lintstagedrc`, `.prettierrc`, `.editorconfig`, `.gitattributes` — only created if **missing**

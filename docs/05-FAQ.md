@@ -14,7 +14,7 @@ Yes, but be aware of prompt injection risks — anyone can open issues on public
 ## Git Workflow
 
 ### Why does RALPH target `dev` instead of `main`?
-RALPH is designed for GitFlow. PRs go to `dev` for integration testing. The `dev` → `main` merge follows your normal release process.
+RALPH is designed for GitFlow. PRs go to `dev` (configurable via `RALPH_TARGET_BRANCH` GitHub repo variable) for integration testing. The `dev` → `main` merge follows your normal release process.
 
 ### What if RALPH and a human edit the same file?
 The dispatcher tries to avoid this by checking active feature branches. If it happens, the PR will have merge conflicts — close the RALPH PR, let the human work merge first, then re-assign the issue.
@@ -65,3 +65,24 @@ bash ~/ralph-setup/install.sh --update
 ```
 
 `--update` refreshes generic files (workflows, scripts, prompts) without touching `CLAUDE.md`.
+
+### How do I uninstall RALPH from a project?
+
+```bash
+cd /project
+bash ~/ralph-setup/uninstall.sh
+```
+
+This removes all RALPH files but preserves: `CLAUDE.md`, `.claude/settings.local.json`, `.prettierrc`, `.editorconfig`, `.gitattributes`, and pre-commit hooks (except the `check:file-tokens` line).
+
+### What if my project already has `.claude/settings.json`?
+
+The installer **merges** RALPH hooks with your existing hooks — it never overwrites. Your existing `PreToolUse`, `PostToolUse`, or other hooks are preserved. Similarly, `.claude/settings.local.json` (permissions) is only created if missing.
+
+### What if my project already has `.husky/pre-commit`?
+
+RALPH appends its lines (`npm run typecheck`, `npm run check:file-tokens`) to your existing hook. It checks for duplicates and only adds what's missing.
+
+### What version of RALPH is installed?
+
+Check `.ralph-version` in the project root. Update with `bash ~/ralph-setup/install.sh --update`.
