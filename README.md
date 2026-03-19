@@ -19,7 +19,7 @@ Issue created with label "ralph"
 
 ```bash
 # 1. Clone this repo (once)
-git clone git@github.com:olimpocode-tech/ralph-setup.git ~/ralph-setup
+git clone https://github.com/GMartinelli96/ralph-setup.git ~/ralph-setup
 
 # 2. Go to your project
 cd /your/project
