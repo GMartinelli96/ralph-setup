@@ -34,18 +34,23 @@ fi
 
 UPDATE_MODE=false
 INSTALL_EXTRAS=false
+INSTALL_SANDCASTLE=false
 
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE_MODE=true ;;
     --extras) INSTALL_EXTRAS=true ;;
+    --sandcastle) INSTALL_SANDCASTLE=true ;;
+    --all) INSTALL_EXTRAS=true; INSTALL_SANDCASTLE=true ;;
     --help|-h)
       echo "Usage: bash ralph-setup/install.sh [options]"
       echo ""
       echo "Options:"
-      echo "  --update   Update generic files only (preserves CLAUDE.md)"
-      echo "  --extras   Also install optional add-ons (bot, in-app reporting, hooks)"
-      echo "  --help     Show this help"
+      echo "  --update      Update generic files only (preserves CLAUDE.md)"
+      echo "  --extras      Install optional add-ons (bot, in-app reporting, hooks)"
+      echo "  --sandcastle  Install SandCastle Docker sandbox for local execution"
+      echo "  --all         Install everything (extras + sandcastle)"
+      echo "  --help        Show this help"
       exit 0
       ;;
   esac
@@ -97,12 +102,20 @@ step "Installing core files"
 
 copy_directory "$RALPH_DIR/core/.github" ".github"
 copy_directory "$RALPH_DIR/core/scripts" "scripts"
+copy_directory "$RALPH_DIR/core/.claude" ".claude"
+
+# Husky, lint-staged, token check
+copy_file "$RALPH_DIR/core/.husky/pre-commit" ".husky/pre-commit"
+copy_file "$RALPH_DIR/core/.lintstagedrc" ".lintstagedrc"
+copy_file "$RALPH_DIR/core/scripts/check-file-tokens.sh" "scripts/check-file-tokens.sh"
 
 # Make scripts executable
 chmod +x scripts/ralph-dispatch.sh 2>/dev/null || true
 chmod +x scripts/ralph-worker-run.sh 2>/dev/null || true
+chmod +x scripts/check-file-tokens.sh 2>/dev/null || true
+chmod +x .claude/hooks/block-npx-tsc.sh 2>/dev/null || true
 
-success "Core files installed."
+success "Core files installed (workflows, scripts, claude config, skills, hooks)."
 
 # --- Generate CLAUDE.md ---
 
@@ -174,6 +187,41 @@ if [ "$INSTALL_EXTRAS" = true ]; then
   fi
 fi
 
+# --- Install SandCastle ---
+
+if [ "$INSTALL_SANDCASTLE" = true ]; then
+  step "Installing SandCastle (Docker sandbox)"
+
+  copy_directory "$RALPH_DIR/sandcastle" "sandcastle"
+  chmod +x sandcastle/setup.sh sandcastle/once.sh sandcastle/afk.sh sandcastle/cleanup.sh 2>/dev/null || true
+
+  # Check if package.json exists and add ralph script
+  if [ -f "package.json" ]; then
+    if ! grep -q '"ralph"' package.json; then
+      if ask_yes_no "Add 'ralph' script to package.json?"; then
+        node -e "
+          const pkg = require('./package.json');
+          pkg.scripts = pkg.scripts || {};
+          pkg.scripts.ralph = 'sandcastle run';
+          pkg.scripts['ralph:setup'] = 'bash sandcastle/setup.sh';
+          pkg.scripts['ralph:once'] = 'bash sandcastle/once.sh';
+          pkg.scripts['ralph:afk'] = 'bash sandcastle/afk.sh 10';
+          pkg.scripts['ralph:cleanup'] = 'bash sandcastle/cleanup.sh';
+          require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+        "
+        success "Added ralph scripts to package.json."
+      fi
+    else
+      info "ralph script already exists in package.json."
+    fi
+  fi
+
+  warn "SandCastle requires Docker Desktop with sandbox support."
+  warn "Create sandcastle/.env with CLAUDE_CODE_OAUTH_TOKEN and GH_TOKEN."
+  warn "Run 'bash sandcastle/setup.sh' to build and create the sandbox."
+  success "SandCastle files installed."
+fi
+
 # --- GitHub setup ---
 
 step "GitHub configuration"
@@ -202,16 +250,19 @@ echo "  ║        RALPH Setup Complete!         ║"
 echo "  ╚══════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
-echo "  Files installed:"
+echo "  Core files installed:"
 echo "    .github/workflows/ralph-work.yml"
 echo "    .github/workflows/ralph-dispatch.yml"
 echo "    .github/ISSUE_TEMPLATE/ralph-task.yml"
 echo "    .github/ISSUE_TEMPLATE/manual-task.yml"
-echo "    scripts/ralph-dispatch.sh"
-echo "    scripts/ralph-dispatch-prompt.md"
-echo "    scripts/ralph-worker-run.sh"
-echo "    scripts/ralph-worker-prompt.md"
+echo "    scripts/ralph-dispatch.sh + prompt"
+echo "    scripts/ralph-worker-run.sh + prompt"
+echo "    scripts/check-file-tokens.sh"
+echo "    .claude/settings.json + hooks + skills"
+echo "    .husky/pre-commit + .lintstagedrc"
 [ "$UPDATE_MODE" = false ] && echo "    CLAUDE.md"
+[ "$INSTALL_SANDCASTLE" = true ] && echo "    sandcastle/ (Docker sandbox)"
+[ "$INSTALL_EXTRAS" = true ] && echo "    extras (bot, reporting, hooks)"
 echo ""
 echo "  Next steps:"
 echo "    1. Review and customize CLAUDE.md for your project"

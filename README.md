@@ -57,12 +57,34 @@ The installer will:
   ISSUE_TEMPLATE/
     ralph-task.yml              # Issue template for RALPH tasks
     manual-task.yml             # Issue template for human tasks
+.claude/
+  settings.json                 # Hook configuration
+  hooks/block-npx-tsc.sh        # Enforces npm run typecheck
+  skills/do-work/               # Implementation workflow (DB-TDD, Frontend-TDD)
+  skills/create-refactor-rfc/   # RFC creation skill
 scripts/
-  ralph-dispatch.sh             # Orchestrator script
-  ralph-dispatch-prompt.md      # Orchestrator instructions
-  ralph-worker-run.sh           # Worker script
-  ralph-worker-prompt.md        # Worker instructions
+  ralph-dispatch.sh + prompt    # Orchestrator
+  ralph-worker-run.sh + prompt  # Worker
+  check-file-tokens.sh          # Pre-commit: blocks large files (>5500 tokens)
+.husky/pre-commit               # Runs lint-staged + typecheck + token check
+.lintstagedrc                   # Prettier on staged files
 CLAUDE.md                       # Project-specific instructions for Claude
+```
+
+### SandCastle (opt-in with `--sandcastle`)
+
+Docker sandbox for local autonomous execution:
+
+```
+sandcastle/
+  Dockerfile                    # Custom image with OAuth wrapper
+  config.json                   # Iteration config
+  prompt.md                     # Task selection prompt
+  .env.example                  # Token template
+  setup.sh                      # Build image + create sandbox
+  once.sh                       # Single interactive run
+  afk.sh                        # N autonomous iterations
+  cleanup.sh                    # Remove sandbox + image
 ```
 
 ### Extras (opt-in with `--extras`)
@@ -71,7 +93,13 @@ CLAUDE.md                       # Project-specific instructions for Claude
 |---|---|---|
 | Bot validation | `.github/workflows/ralph-validate-issue.yml` | Auto-validates issue quality, classifies AFK/HITL |
 | In-app reporting | `report-button.tsx`, `api/report/route.ts` | "Report Bug" button that creates GitHub Issues |
-| Pre-commit hooks | Husky + lint-staged config | Auto-format on commit |
+| Pre-commit hooks | Husky + lint-staged setup | Auto-format on commit |
+
+### Install everything
+
+```bash
+bash ~/ralph-setup/install.sh --all
+```
 
 ## Usage
 
@@ -158,3 +186,4 @@ Detailed documentation in the `docs/` folder:
 - [Best Practices](docs/03-BEST-PRACTICES.md)
 - [In-App Reporting](docs/04-IN-APP-REPORTING.md)
 - [FAQ](docs/05-FAQ.md)
+- [SandCastle](docs/06-SANDCASTLE.md)
