@@ -1,0 +1,225 @@
+#!/bin/bash
+set -eo pipefail
+
+# ============================================================
+# RALPH Installer
+# Installs RALPH autonomous agent into an existing project.
+# ============================================================
+
+RALPH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$RALPH_DIR/lib/utils.sh"
+
+echo ""
+echo -e "${BOLD}${CYAN}"
+echo "  ╔══════════════════════════════════════╗"
+echo "  ║         RALPH Setup Installer        ║"
+echo "  ║   Autonomous Agent for GitHub Issues ║"
+echo "  ╚══════════════════════════════════════╝"
+echo -e "${NC}"
+echo ""
+
+# --- Check if we're in the target project ---
+
+if [ "$(pwd)" = "$RALPH_DIR" ]; then
+  error "Run this script FROM your target project directory, not from ralph-setup."
+  echo ""
+  echo "  Usage:"
+  echo "    cd /your/project"
+  echo "    bash $RALPH_DIR/install.sh"
+  echo ""
+  exit 1
+fi
+
+# --- Parse flags ---
+
+UPDATE_MODE=false
+INSTALL_EXTRAS=false
+
+for arg in "$@"; do
+  case "$arg" in
+    --update) UPDATE_MODE=true ;;
+    --extras) INSTALL_EXTRAS=true ;;
+    --help|-h)
+      echo "Usage: bash ralph-setup/install.sh [options]"
+      echo ""
+      echo "Options:"
+      echo "  --update   Update generic files only (preserves CLAUDE.md)"
+      echo "  --extras   Also install optional add-ons (bot, in-app reporting, hooks)"
+      echo "  --help     Show this help"
+      exit 0
+      ;;
+  esac
+done
+
+# --- Prerequisites ---
+
+check_prerequisites
+
+if ! is_git_repo; then
+  error "Not a git repository. Initialize with: git init"
+  exit 1
+fi
+
+# --- Project info ---
+
+if [ "$UPDATE_MODE" = true ]; then
+  step "Update mode: refreshing generic files"
+  info "CLAUDE.md and project-specific files will NOT be touched."
+else
+  step "Project configuration"
+
+  PROJECT_NAME=$(ask "Project name" "$(get_repo_name)")
+  FRAMEWORK=$(ask "Framework" "Next.js")
+  ORM=$(ask "ORM" "Drizzle")
+  DATABASE=$(ask "Database" "PostgreSQL (Neon)")
+  TEST_FRAMEWORK=$(ask "Test framework" "Vitest")
+  DEPLOY_PLATFORM=$(ask "Deploy platform" "Vercel")
+  CMD_BUILD=$(ask "Build command" "npm run build")
+  CMD_TYPECHECK=$(ask "Typecheck command" "npm run typecheck")
+  CMD_TEST=$(ask "Test command" "npm test")
+  CONFIG_FILES=$(ask "Config files (off-limits, comma-separated)" "next.config.ts, drizzle.config.ts")
+
+  echo ""
+  info "Project structure (one directory per line, empty line to finish):"
+  info "Example: src/app/ — App Router pages"
+  PROJECT_STRUCTURE=""
+  while true; do
+    read -rp "  > " line
+    [ -z "$line" ] && break
+    PROJECT_STRUCTURE="${PROJECT_STRUCTURE}- \`${line}\`"$'\n'
+  done
+  [ -z "$PROJECT_STRUCTURE" ] && PROJECT_STRUCTURE="- Check the repository structure"
+fi
+
+# --- Install core files ---
+
+step "Installing core files"
+
+copy_directory "$RALPH_DIR/core/.github" ".github"
+copy_directory "$RALPH_DIR/core/scripts" "scripts"
+
+# Make scripts executable
+chmod +x scripts/ralph-dispatch.sh 2>/dev/null || true
+chmod +x scripts/ralph-worker-run.sh 2>/dev/null || true
+
+success "Core files installed."
+
+# --- Generate CLAUDE.md ---
+
+if [ "$UPDATE_MODE" = false ]; then
+  step "Generating CLAUDE.md"
+
+  if [ -f "CLAUDE.md" ]; then
+    warn "CLAUDE.md already exists. Overwrite? (y/N)"
+    read -r OVERWRITE
+    if [[ ! "$OVERWRITE" =~ ^[Yy] ]]; then
+      info "Keeping existing CLAUDE.md."
+    else
+      generate_claude_md=true
+    fi
+  else
+    generate_claude_md=true
+  fi
+
+  if [ "${generate_claude_md:-false}" = true ]; then
+    sed \
+      -e "s|{{PROJECT_NAME}}|$PROJECT_NAME|g" \
+      -e "s|{{FRAMEWORK}}|$FRAMEWORK|g" \
+      -e "s|{{ORM}}|$ORM|g" \
+      -e "s|{{DATABASE}}|$DATABASE|g" \
+      -e "s|{{TEST_FRAMEWORK}}|$TEST_FRAMEWORK|g" \
+      -e "s|{{DEPLOY_PLATFORM}}|$DEPLOY_PLATFORM|g" \
+      -e "s|{{CMD_BUILD}}|$CMD_BUILD|g" \
+      -e "s|{{CMD_TYPECHECK}}|$CMD_TYPECHECK|g" \
+      -e "s|{{CMD_TEST}}|$CMD_TEST|g" \
+      -e "s|{{CONFIG_FILES}}|$CONFIG_FILES|g" \
+      -e "s|{{PROJECT_STRUCTURE}}|$PROJECT_STRUCTURE|g" \
+      "$RALPH_DIR/templates/CLAUDE.md.template" > CLAUDE.md
+
+    success "CLAUDE.md generated. Review and customize it."
+  fi
+fi
+
+# --- Install extras ---
+
+if [ "$INSTALL_EXTRAS" = true ]; then
+  step "Installing extras"
+
+  # Bot validation
+  if ask_yes_no "Install issue validation bot?"; then
+    copy_file \
+      "$RALPH_DIR/extras/bot-validation/.github/workflows/ralph-validate-issue.yml" \
+      ".github/workflows/ralph-validate-issue.yml"
+    success "Bot validation workflow installed."
+  fi
+
+  # In-app reporting
+  if ask_yes_no "Install in-app reporting components?"; then
+    COMPONENTS_DIR=$(ask "Components directory" "src/components")
+    API_DIR=$(ask "API routes directory" "src/app/api")
+
+    copy_file "$RALPH_DIR/extras/in-app-reporting/report-button.tsx" "$COMPONENTS_DIR/report-button.tsx"
+    mkdir -p "$API_DIR/report"
+    copy_file "$RALPH_DIR/extras/in-app-reporting/route.ts.template" "$API_DIR/report/route.ts"
+
+    warn "Edit $API_DIR/report/route.ts: replace {{GITHUB_OWNER}} and {{GITHUB_REPO}}"
+    warn "Add GH_ISSUE_TOKEN to your env vars and Vercel deployment."
+    success "In-app reporting components installed."
+  fi
+
+  # Pre-commit hooks
+  if ask_yes_no "Setup pre-commit hooks (Husky + lint-staged)?"; then
+    bash "$RALPH_DIR/extras/pre-commit/setup-hooks.sh"
+    success "Pre-commit hooks configured."
+  fi
+fi
+
+# --- GitHub setup ---
+
+step "GitHub configuration"
+
+if has_remote; then
+  if ask_yes_no "Create labels in GitHub repo?"; then
+    bash "$RALPH_DIR/lib/setup-labels.sh"
+  fi
+
+  if ask_yes_no "Configure GitHub secrets (CLAUDE_CODE_OAUTH_TOKEN, GH_READ_TOKEN)?"; then
+    bash "$RALPH_DIR/lib/setup-secrets.sh"
+  fi
+else
+  warn "No remote configured. Skipping GitHub setup."
+  info "Run label and secret setup later after adding a remote:"
+  info "  bash $RALPH_DIR/lib/setup-labels.sh"
+  info "  bash $RALPH_DIR/lib/setup-secrets.sh"
+fi
+
+# --- Summary ---
+
+echo ""
+echo -e "${BOLD}${GREEN}"
+echo "  ╔══════════════════════════════════════╗"
+echo "  ║        RALPH Setup Complete!         ║"
+echo "  ╚══════════════════════════════════════╝"
+echo -e "${NC}"
+echo ""
+echo "  Files installed:"
+echo "    .github/workflows/ralph-work.yml"
+echo "    .github/workflows/ralph-dispatch.yml"
+echo "    .github/ISSUE_TEMPLATE/ralph-task.yml"
+echo "    .github/ISSUE_TEMPLATE/manual-task.yml"
+echo "    scripts/ralph-dispatch.sh"
+echo "    scripts/ralph-dispatch-prompt.md"
+echo "    scripts/ralph-worker-run.sh"
+echo "    scripts/ralph-worker-prompt.md"
+[ "$UPDATE_MODE" = false ] && echo "    CLAUDE.md"
+echo ""
+echo "  Next steps:"
+echo "    1. Review and customize CLAUDE.md for your project"
+echo "    2. Commit and push to main (GitHub reads workflows from default branch)"
+echo "    3. Create a test issue with label 'ralph'"
+echo "    4. Run: gh workflow run ralph-dispatch.yml"
+echo "    5. Check: gh run list --workflow=ralph-work.yml"
+echo ""
+echo "  To update RALPH later:"
+echo "    bash $RALPH_DIR/install.sh --update"
+echo ""

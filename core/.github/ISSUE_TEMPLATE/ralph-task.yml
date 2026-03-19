@@ -1,0 +1,60 @@
+name: "Task per RALPH"
+description: "Task automatizzabile dall'agente RALPH"
+labels: ["ralph"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Compila per assegnare un task a RALPH (agente AI autonomo).
+        RALPH creera una PR automaticamente.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: "Cosa deve fare"
+      description: "Descrivi chiaramente il risultato atteso."
+      placeholder: |
+        Esempio: Aggiungere validazione email nel form di registrazione.
+        Quando l'utente inserisce un'email non valida e clicca "Registrati",
+        deve apparire un messaggio di errore inline sotto il campo email.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Criteri di accettazione"
+      description: "Come si verifica che e completato?"
+      placeholder: |
+        - [ ] Email invalida mostra errore inline
+        - [ ] Form non submitta con email invalida
+        - [ ] Test coprono i nuovi casi
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "File/Area coinvolta"
+      description: "Dove nel codice? (opzionale ma migliora il risultato)"
+      placeholder: |
+        - File: src/app/register/page.tsx
+        - Componente: RegistrationForm
+
+  - type: textarea
+    id: blocked
+    attributes:
+      label: "Bloccato da"
+      description: "Dipende da altre issue?"
+      placeholder: "Blocked by #12, #15"
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: "Priorita"
+      options:
+        - "Alta - Bug fix critico"
+        - "Media - Feature / improvement"
+        - "Bassa - Polish / refactoring"
+    validations:
+      required: true

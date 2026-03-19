@@ -1,0 +1,35 @@
+# {{PROJECT_NAME}}
+
+## Stack
+- Framework: {{FRAMEWORK}}
+- Language: TypeScript (strict)
+- ORM: {{ORM}}
+- Database: {{DATABASE}}
+- Tests: {{TEST_FRAMEWORK}}
+- Deploy: {{DEPLOY_PLATFORM}}
+
+## Commands
+- `{{CMD_BUILD}}` — Build
+- `{{CMD_TYPECHECK}}` — Type checking (required before commit)
+- `{{CMD_TEST}}` — Run tests (required before commit)
+
+## Project Structure
+{{PROJECT_STRUCTURE}}
+
+## Conventions
+- Git: GitFlow (main, dev, feature/*, ralph/*)
+- RALPH commits: prefix "RALPH:" required
+- Path alias: `@/` maps to `src/`
+
+## Off-Limits Files
+Do NOT modify these files:
+- `.env*` (environment config)
+- `{{CONFIG_FILES}}`
+- `.github/workflows/*` (CI/CD)
+- Applied migration files
+
+## Rules
+- Do not connect to real databases (use mocks or in-memory DB in tests)
+- Do not add dependencies without explicit request in the issue
+- Do not modify authentication configuration
+- Do not write user data in commit messages or comments

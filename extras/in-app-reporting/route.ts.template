@@ -1,0 +1,120 @@
+// RALPH In-App Bug Report API Route
+// Copy to: src/app/api/report/route.ts
+// Requires env var: GH_ISSUE_TOKEN (GitHub PAT with 'repo' scope)
+//
+// Replace {{GITHUB_OWNER}} and {{GITHUB_REPO}} with your values.
+
+import { NextRequest, NextResponse } from "next/server";
+
+const GITHUB_OWNER = "{{GITHUB_OWNER}}";
+const GITHUB_REPO = "{{GITHUB_REPO}}";
+const GITHUB_TOKEN = process.env.GH_ISSUE_TOKEN;
+
+// In-memory rate limiting (use Redis/Upstash in production)
+const rateLimit = new Map<string, { count: number; resetAt: number }>();
+const MAX_REPORTS = 5;
+const WINDOW_MS = 3600000; // 1 hour
+
+function checkRate(id: string): boolean {
+  const now = Date.now();
+  const entry = rateLimit.get(id);
+  if (!entry || now > entry.resetAt) {
+    rateLimit.set(id, { count: 1, resetAt: now + WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= MAX_REPORTS) return false;
+  entry.count++;
+  return true;
+}
+
+function sanitize(s: string): string {
+  return s.replace(/</g, "&lt;").replace(/>/g, "&gt;").slice(0, 5000);
+}
+
+interface ReportBody {
+  type: "bug" | "feedback" | "suggestion";
+  description: string;
+  context: {
+    route: string;
+    environment: string;
+    appVersion?: string;
+    browser?: string;
+    error?: string;
+    timestamp: string;
+  };
+}
+
+export async function POST(req: NextRequest) {
+  if (!GITHUB_TOKEN) {
+    console.error("GH_ISSUE_TOKEN not configured");
+    return NextResponse.json({ error: "Service unavailable" }, { status: 503 });
+  }
+
+  // TODO: Replace with your auth system
+  const userId = "anonymous";
+
+  if (!checkRate(userId)) {
+    return NextResponse.json({ error: "Too many reports. Try again later." }, { status: 429 });
+  }
+
+  let body: ReportBody;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
+
+  if (!body.description || body.description.trim().length < 10) {
+    return NextResponse.json({ error: "Description too short (min 10 chars)" }, { status: 400 });
+  }
+
+  const envLabel = body.context.environment === "production" ? "user-report" : "dev-report";
+  const typeLabel = body.type === "bug" ? "bug" : "feature";
+  const typeTitle = { bug: "BUG", feedback: "FEEDBACK", suggestion: "SUGGESTION" }[body.type];
+
+  const issueBody = `## ${typeTitle} (from app - ${body.context.environment})
+
+**Page**: \`${sanitize(body.context.route)}\`
+**Environment**: ${body.context.environment}${body.context.appVersion ? ` v${body.context.appVersion}` : ""}
+**Browser**: ${sanitize(body.context.browser ?? "unknown")}
+**Date**: ${body.context.timestamp}
+
+### Description
+
+${sanitize(body.description)}
+${body.context.error ? `\n### Captured Error\n\n\`\`\`\n${sanitize(body.context.error).slice(0, 2000)}\n\`\`\`\n` : ""}
+### Acceptance Criteria (auto-generated)
+
+- [ ] The reported issue no longer occurs
+- [ ] No regressions on related functionality
+- [ ] Test added if applicable`;
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/issues`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `token ${GITHUB_TOKEN}`,
+          Accept: "application/vnd.github.v3+json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: `[${typeTitle}] ${sanitize(body.description.slice(0, 80))}`,
+          body: issueBody,
+          labels: [envLabel, typeLabel, "needs-triage"],
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      console.error("GitHub API error:", await res.text());
+      return NextResponse.json({ error: "Failed to create report" }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, message: "Report submitted. Thank you!" });
+  } catch (err) {
+    console.error("Report API error:", err);
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
+  }
+}

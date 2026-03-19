@@ -1,0 +1,103 @@
+name: RALPH Validate Issue
+
+on:
+  issues:
+    types: [opened, edited]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Skip issues already classified
+    if: >
+      !contains(github.event.issue.labels.*.name, 'ralph') &&
+      !contains(github.event.issue.labels.*.name, 'hitl')
+    permissions:
+      issues: write
+
+    steps:
+      - name: Validate and classify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          # Fetch full issue data
+          ISSUE=$(gh issue view "$ISSUE_NUMBER" --json body,title,labels)
+          BODY=$(echo "$ISSUE" | jq -r '.body // ""')
+          TITLE=$(echo "$ISSUE" | jq -r '.title // ""')
+          LABELS=$(echo "$ISSUE" | jq -r '.labels[].name' | tr '\n' ',')
+
+          # Detect source
+          IS_USER_REPORT=false
+          IS_DEV_REPORT=false
+          echo "$LABELS" | grep -q "user-report" && IS_USER_REPORT=true
+          echo "$LABELS" | grep -q "dev-report" && IS_DEV_REPORT=true
+
+          # Check fields
+          BODY_LENGTH=${#BODY}
+          HAS_ACCEPTANCE=false
+          HAS_ERROR=false
+          HAS_FILE_HINT=false
+
+          echo "$BODY" | grep -qiE "criteri|acceptance|\- \[ \]|deve|should|must" && HAS_ACCEPTANCE=true
+          echo "$BODY" | grep -qiE "error|errore|TypeError|stack|\.tsx?:[0-9]" && HAS_ERROR=true
+          echo "$BODY" | grep -qiE "file:|src/|components/|app/|lib/" && HAS_FILE_HINT=true
+
+          # Estimate complexity
+          WORD_COUNT=$(echo "$BODY" | wc -w)
+          COMPLEXITY="medium"
+          if [ "$HAS_ERROR" = true ] && [ "$HAS_FILE_HINT" = true ]; then
+            COMPLEXITY="low"
+          elif [ "$WORD_COUNT" -lt 80 ]; then
+            COMPLEXITY="low"
+          elif [ "$WORD_COUNT" -gt 300 ]; then
+            COMPLEXITY="high"
+          fi
+
+          # --- Decision logic ---
+
+          # Dev report with error trace → auto-ralph
+          if [ "$IS_DEV_REPORT" = true ] && [ "$HAS_ERROR" = true ] && [ "$COMPLEXITY" = "low" ]; then
+            gh issue comment "$ISSUE_NUMBER" --body "**RALPH Bot**: Dev report with clear error trace.
+          Complexity: **low**. Auto-assigning to RALPH."
+            gh issue edit "$ISSUE_NUMBER" --add-label "ralph"
+            exit 0
+          fi
+
+          # User report → always needs triage
+          if [ "$IS_USER_REPORT" = true ]; then
+            EXTRA=""
+            [ "$HAS_ERROR" = true ] && EXTRA=" Error trace present — may be suitable for RALPH after review."
+            gh issue comment "$ISSUE_NUMBER" --body "**RALPH Bot**: User report from production.
+          Complexity: **$COMPLEXITY**.$EXTRA
+
+          This needs human triage before assignment. Add \`ralph\` or \`hitl\` label after review."
+            gh issue edit "$ISSUE_NUMBER" --add-label "needs-triage"
+            exit 0
+          fi
+
+          # Manual issue — check completeness
+          if [ "$BODY_LENGTH" -lt 50 ] || [ "$HAS_ACCEPTANCE" = false ]; then
+            MISSING=""
+            [ "$BODY_LENGTH" -lt 50 ] && MISSING="$MISSING
+          - Detailed description (current: $WORD_COUNT words)"
+            [ "$HAS_ACCEPTANCE" = false ] && MISSING="$MISSING
+          - Acceptance criteria (checklist)"
+
+            gh issue comment "$ISSUE_NUMBER" --body "**RALPH Bot**: This issue needs more detail.
+
+          **Missing**:$MISSING
+
+          Add the missing info, then label \`ralph\` to assign to the agent."
+            gh issue edit "$ISSUE_NUMBER" --add-label "needs-triage"
+            exit 0
+          fi
+
+          # Complete manual issue
+          SUGGESTION="Looks ready for RALPH."
+          [ "$COMPLEXITY" = "high" ] && SUGGESTION="This looks complex. Consider \`hitl\` label."
+
+          gh issue comment "$ISSUE_NUMBER" --body "**RALPH Bot**: Issue looks well-structured.
+          Complexity: **$COMPLEXITY**. $SUGGESTION
+
+          Add \`ralph\` or \`hitl\` label to proceed."

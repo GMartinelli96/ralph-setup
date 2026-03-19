@@ -1,0 +1,87 @@
+name: RALPH Work
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: "Branch name for this work"
+        required: true
+        type: string
+      issue_numbers:
+        description: "JSON array of issue numbers to work on"
+        required: true
+        type: string
+      prompt:
+        description: "Task prompt for Claude"
+        required: true
+        type: string
+
+jobs:
+  ralph-work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run worker
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_READ_TOKEN }}
+          BRANCH_NAME: ${{ inputs.branch_name }}
+          ISSUE_NUMBERS: ${{ inputs.issue_numbers }}
+          TASK_PROMPT: ${{ inputs.prompt }}
+        run: bash scripts/ralph-worker-run.sh "$BRANCH_NAME" "$ISSUE_NUMBERS" "$TASK_PROMPT"
+
+      - name: Push branch and open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH_NAME: ${{ inputs.branch_name }}
+          TASK_PROMPT: ${{ inputs.prompt }}
+        run: |
+          git config user.name "ralph-bot[bot]"
+          git config user.email "ralph-bot[bot]@users.noreply.github.com"
+
+          # Check if worker already committed
+          if ! git diff --quiet HEAD origin/dev 2>/dev/null; then
+            git push origin "$BRANCH_NAME"
+          else
+            # Fallback: commit any uncommitted changes
+            git add -A
+            if ! git diff --cached --quiet; then
+              git commit -m "RALPH: ${TASK_PROMPT:0:200}"
+              git push origin "$BRANCH_NAME"
+            else
+              echo "No changes to push."
+              exit 0
+            fi
+          fi
+
+          # Read PR metadata written by worker
+          PR_TITLE=$(cat /tmp/pr_title.txt 2>/dev/null || echo "RALPH: ${TASK_PROMPT:0:100}")
+          PR_DESCRIPTION=$(cat /tmp/pr_description.txt 2>/dev/null || echo "Automated PR by RALPH.")
+          PR_TITLE="${PR_TITLE:0:256}"
+
+          gh pr create \
+            --base dev \
+            --head "$BRANCH_NAME" \
+            --title "$PR_TITLE" \
+            --body "$PR_DESCRIPTION"

@@ -1,0 +1,17 @@
+name: "Task Manuale (HITL)"
+description: "Task che richiede implementazione umana"
+labels: ["hitl"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: "Descrizione"
+      description: "Descrivi il task"
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: "Note"
+      description: "Contesto, vincoli, decisioni architetturali"
